@@ -56,13 +56,25 @@ fi
 cd "$APP_DIR"
 ok "Code à jour"
 
+# Toujours continuer avec la version du script qui vient d'être téléchargée
+# (la copie servie par « curl | bash » peut être une ancienne version en cache).
+if [ -z "${BF_REEXEC:-}" ] && [ -f "$APP_DIR/deploy/install.sh" ]; then
+  export BF_REEXEC=1 BOT_TOKEN="${BOT_TOKEN:-}" DOMAIN="${DOMAIN:-}" ADMIN_TELEGRAM_IDS="${ADMIN_TELEGRAM_IDS:-}"
+  exec bash "$APP_DIR/deploy/install.sh"
+fi
+
 # 3. Configuration (.env créé une seule fois, permissions 600)
 if [ ! -f .env ]; then
   c "Configuration initiale"
   ask BOT_TOKEN "Jeton du bot (@BotFather) :" secret
   [[ "$BOT_TOKEN" =~ ^[0-9]+:[A-Za-z0-9_-]{30,}$ ]] || die "Jeton de bot invalide."
   # Sans nom de domaine : adresse gratuite <ip-avec-tirets>.sslip.io qui pointe déjà vers ce VPS
-  PUBLIC_IP="$(curl -fsS4 --max-time 5 https://api.ipify.org || curl -fsS4 --max-time 5 https://ifconfig.me || true)"
+  PUBLIC_IP="$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || curl -fsS4 --max-time 5 https://ifconfig.me 2>/dev/null || true)"
+  if ! [[ "$PUBLIC_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    # Repli : IP de l'interface réseau (les VPS Contabo/OVH… ont l'IP publique directement sur l'interface)
+    PUBLIC_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
+    [ -n "$PUBLIC_IP" ] || PUBLIC_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  fi
   AUTO_DOMAIN=""
   [[ "$PUBLIC_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && AUTO_DOMAIN="${PUBLIC_IP//./-}.sslip.io"
   if [ -n "$AUTO_DOMAIN" ]; then
