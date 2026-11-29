@@ -30,9 +30,14 @@ services:
       SUPPORT_URL: ${SUPPORT_URL:-https://t.me/Butterfly16TechBot}
       VIRTUAL_DAY_MS: ${VIRTUAL_DAY_MS:-86400000}
       PORT: "3000"
+    # Accessible uniquement depuis le serveur lui-même (pour un Caddy/nginx déjà installé sur le VPS)
+    ports:
+      - "127.0.0.1:${APP_PORT:-3080}:3000"
 
+  # Caddy intégré : activé seulement si les ports 80/443 sont libres (profil « caddy », géré par install.sh)
   caddy:
     image: caddy:2-alpine
+    profiles: ["caddy"]
     restart: unless-stopped
     depends_on: [app]
     ports:

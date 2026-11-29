@@ -118,10 +118,61 @@ if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
   ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ok "Ports 80/443 ouverts (ufw)"
 fi
 
-# 6. Lancement
+# 6. Choix du serveur HTTPS : Caddy intégré si les ports 80/443 sont libres,
+#    sinon intégration au Caddy déjà installé sur le VPS (les autres sites ne sont pas touchés).
+APP_PORT="$(grep -E '^APP_PORT=' .env | cut -d= -f2- || true)"; APP_PORT="${APP_PORT:-3080}"
+export APP_PORT
+port_busy() { ss -ltnH "sport = :$1" 2>/dev/null | grep -q .; }
+our_caddy_running() { [ -n "$(docker compose --profile caddy ps -q --status running caddy 2>/dev/null)" ]; }
+our_app_running() { [ -n "$(docker compose ps -q --status running app 2>/dev/null)" ]; }
+
+if our_caddy_running || { ! port_busy 80 && ! port_busy 443; }; then
+  MODE=internal
+elif command -v caddy >/dev/null 2>&1 && systemctl is-active --quiet caddy && [ -f /etc/caddy/Caddyfile ]; then
+  MODE=system-caddy
+else
+  printf '\033[1;31m✖ Les ports 80/443 sont occupés par un autre programme :\033[0m\n' >&2
+  ss -ltnpH 'sport = :80 or sport = :443' >&2 || true
+  die "Libérez ces ports, ou ajoutez à votre serveur web un proxy de « $DOMAIN » vers http://127.0.0.1:$APP_PORT puis relancez."
+fi
+
+if port_busy "$APP_PORT" && ! our_app_running; then
+  die "Le port local $APP_PORT est déjà utilisé. Ajoutez APP_PORT=<port libre> dans $APP_DIR/.env puis relancez."
+fi
+
 mkdir -p backups
 c "Construction et démarrage des services…"
-docker compose up -d --build --remove-orphans
+if [ "$MODE" = internal ]; then
+  export COMPOSE_PROFILES=caddy
+  docker compose up -d --build --remove-orphans
+else
+  ok "Caddy déjà présent sur le VPS : il sera utilisé (vos autres sites restent inchangés)"
+  docker compose rm -sf caddy >/dev/null 2>&1 || true   # conteneur Caddy intégré inutile dans ce mode
+  docker compose up -d --build
+  CF=/etc/caddy/Caddyfile
+  if ! grep -q '# BEGIN butterfly-family' "$CF"; then
+    cp -a "$CF" "$CF.bak-butterfly-$(date +%Y%m%d%H%M%S)"
+    cat >> "$CF" <<EOF
+
+# BEGIN butterfly-family (ajouté par install.sh)
+$DOMAIN {
+	encode gzip
+	reverse_proxy 127.0.0.1:$APP_PORT
+}
+# END butterfly-family
+EOF
+    if ! caddy validate --config "$CF" --adapter caddyfile >/dev/null 2>&1; then
+      latest_bak="$(ls -1t "$CF".bak-butterfly-* | head -n 1)"
+      cp -a "$latest_bak" "$CF"
+      caddy validate --config "$CF" --adapter caddyfile 2>&1 | tail -n 5 >&2 || true
+      die "Configuration Caddy invalide : fichier d'origine restauré, rien n'a été modifié."
+    fi
+    ok "Site $DOMAIN ajouté à $CF (sauvegarde : $CF.bak-butterfly-*)"
+  else
+    ok "Bloc Butterfly Family déjà présent dans $CF"
+  fi
+  systemctl reload caddy && ok "Caddy rechargé (HTTPS automatique pour $DOMAIN)"
+fi
 
 c "Attente du démarrage de l'application…"
 for i in $(seq 1 40); do
