@@ -61,9 +61,21 @@ if [ ! -f .env ]; then
   c "Configuration initiale"
   ask BOT_TOKEN "Jeton du bot (@BotFather) :" secret
   [[ "$BOT_TOKEN" =~ ^[0-9]+:[A-Za-z0-9_-]{30,}$ ]] || die "Jeton de bot invalide."
-  ask DOMAIN "Domaine pointant vers ce serveur (ex : bf.mondomaine.com) :"
-  DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"
-  [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "Domaine invalide."
+  # Sans nom de domaine : adresse gratuite <ip-avec-tirets>.sslip.io qui pointe déjà vers ce VPS
+  PUBLIC_IP="$(curl -fsS4 --max-time 5 https://api.ipify.org || curl -fsS4 --max-time 5 https://ifconfig.me || true)"
+  AUTO_DOMAIN=""
+  [[ "$PUBLIC_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && AUTO_DOMAIN="${PUBLIC_IP//./-}.sslip.io"
+  if [ -n "$AUTO_DOMAIN" ]; then
+    ask DOMAIN "Domaine (laisse VIDE et appuie sur Entrée pour utiliser automatiquement $AUTO_DOMAIN) :"
+  else
+    ask DOMAIN "Domaine pointant vers ce serveur (ex : bf.mondomaine.com) :"
+  fi
+  DOMAIN="$(printf '%s' "${DOMAIN:-}" | tr -d '[:space:]')"
+  DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN%%/*}"
+  [ -z "$DOMAIN" ] && DOMAIN="$AUTO_DOMAIN"
+  [ -n "$DOMAIN" ] || die "Impossible de détecter l'IP publique : indiquez un domaine (DOMAIN=...)."
+  [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "Domaine invalide : « $DOMAIN »."
+  ok "Adresse de la Mini App : https://$DOMAIN"
   ask ADMIN_TELEGRAM_IDS "ID(s) Telegram administrateur(s), séparés par des virgules :"
   [[ "$ADMIN_TELEGRAM_IDS" =~ ^[0-9]+(,[0-9]+)*$ ]] || die "ID administrateur invalide."
   umask 077

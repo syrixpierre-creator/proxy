@@ -9,7 +9,7 @@ Support : <https://t.me/Butterfly16TechBot>
 
 ## Déploiement VPS en une commande
 
-Prérequis : un VPS Ubuntu 22.04+/Debian 12+ (1 vCPU, 1 Go RAM), un **nom de domaine** dont l'enregistrement DNS A pointe vers ce VPS (les Mini Apps exigent HTTPS), et un jeton de bot obtenu auprès de @BotFather.
+Prérequis : un VPS Ubuntu 22.04+/Debian 12+ (1 vCPU, 1 Go RAM) et un jeton de bot obtenu auprès de @BotFather. Le nom de domaine est **facultatif** : laisse-le vide et le script utilise automatiquement `IP-DU-VPS.sslip.io` (gratuit, HTTPS inclus).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/syrixpierre-creator/proxy/ccr-c83417a6-9z5r92/butterfly-family/deploy/install.sh | sudo bash
