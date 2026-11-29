@@ -1,0 +1,65 @@
+# BUTTERFLY FAMILY — production : PostgreSQL + application (bot + API + Mini App + planificateur)
+# + Caddy (HTTPS Let's Encrypt automatique) + sauvegarde quotidienne de la base.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: butterfly
+      POSTGRES_USER: butterfly
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U butterfly -d butterfly"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://butterfly:${POSTGRES_PASSWORD}@db:5432/butterfly
+      BOT_TOKEN: ${BOT_TOKEN:?BOT_TOKEN manquant}
+      ADMIN_TELEGRAM_IDS: ${ADMIN_TELEGRAM_IDS:-}
+      PUBLIC_URL: https://${DOMAIN:?DOMAIN manquant}
+      SUPPORT_URL: ${SUPPORT_URL:-https://t.me/Butterfly16TechBot}
+      VIRTUAL_DAY_MS: ${VIRTUAL_DAY_MS:-86400000}
+      PORT: "3000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # Sauvegarde quotidienne dans ./backups (les 14 plus récentes sont conservées)
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./backups:/backups
+      - ./deploy/backup.sh:/backup.sh:ro
+    entrypoint: ["/bin/sh", "/backup.sh"]
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
